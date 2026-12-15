@@ -1,49 +1,21 @@
-# Swaad Sadan — real-time production setup
+# Supabase-backed workflows
 
-The current GitHub Pages build is a functional browser demo: customer orders and staff changes persist in localStorage on that browser. It is intentionally not presented as a production multi-device database.
+The GitHub Pages frontend talks to Supabase using the publishable key in `assets/supabase.js`. Database row-level security limits each authenticated role, while order totals, staff transitions, manual payment recording, inventory ledger updates and staff administration run through trusted database functions or the Edge Function.
 
-## Production architecture
+The current production project is `rwobtvjbovznpiujarfk`. Its incremental schema migrations live in `supabase/migrations/`; they follow the existing base migrations and are not a fresh-install schema. All 27 public tables currently have RLS enabled.
 
-Use GitHub Pages for the public static frontend and Supabase for:
-- PostgreSQL data
-- Authentication
-- Realtime order status
-- Inventory
-- Catering requests
-- Staff roles
+## Auth and access
 
-## Setup
+- Customer accounts use email and password. Email confirmation and password recovery are enabled.
+- The GitHub Pages URL and redirect path are configured in Supabase Auth.
+- The owner claims the owner role once using the verified business email. Staff accounts are invited by the owner via `admin-users` and cannot self-assign roles.
+- Phone OTP is disabled in the Supabase project. Customers provide a contact number at checkout; staff phone verification is not a prerequisite for email/password sign-in.
+- Enable leaked-password protection when the project plan supports it. The current project plan does not expose that control.
 
-1. Create a Supabase project.
-2. Open SQL Editor and run supabase/schema.sql.
-3. Create staff authentication users.
-4. Add secure RLS policies for staff and customers.
-5. Enable Realtime for orders, order_items, inventory_items, and catering_requests.
-6. Create a frontend config containing the Supabase project URL and anon/publishable key only. Never expose a service-role key.
-7. Replace the localStorage repository in assets/app.js and assets/admin.js with Supabase queries/subscriptions.
-8. For payments, use a server-side payment provider integration; do not put payment secrets in GitHub Pages.
+## Payment behavior
 
-## Recommended production roles
+Order creation records payment as pending. Staff can record cash, UPI or card after collection. No gateway keys, online capture, or gateway callbacks are configured.
 
-- Owner: everything
-- Manager: orders, inventory, catering, reports
-- Cashier: orders and billing
-- Kitchen: KOT and order status
-- Inventory: stock and purchase orders
+## Deployment
 
-## Next production modules
-
-- KOT / kitchen display
-- GST-ready billing/invoice
-- supplier purchase orders
-- expense ledger
-- staff attendance/shifts
-- daily closing report
-- customer loyalty
-- WhatsApp notifications
-- payment gateway
-- analytics dashboard
-
-## Important
-
-Do not use the demo dashboard for real financial records until authentication, RLS, server-side validation, backups and payment handling are implemented.
+`.github/workflows/pages.yml` publishes the repository root to GitHub Pages after a push to `main`. The custom domain is intentionally deferred until it is purchased.
