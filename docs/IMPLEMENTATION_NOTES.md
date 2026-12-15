@@ -1,20 +1,24 @@
-# Swaad Sadan operations application
+# Swaad Sadan Veg Hotel
 
-This deliverable contains the restaurant dashboard preview, a customer ordering portal, a sign-in/registration/password reset page, and a Supabase schema for the complete role-based system.
+The live GitHub Pages site connects to the Swaad Sadan Supabase project for customer ordering and restaurant operations.
 
-## Included workflows
+## Included
 
-- Customer accounts, sign-in, sign-up, password recovery, live menu, cart, delivery/pickup/dine-in orders, status tracking, subscription enquiry and catering quote requests.
-- Owner and manager oversight, order management, catering, inventory, kitchen requests, expenses, salary records and date-range reporting views in the operations dashboard.
-- Staff roles for cashier, packing, kitchen, inventory and delivery. `staff.html` is intended to use authenticated role membership and row-level security.
-- Supabase row-level security and server-side order pricing / status transition functions in `schema.sql`.
+- Customer registration, sign-in and password recovery; menu, cart, dine-in, takeaway and delivery orders.
+- Live order tracking and customer/staff chat.
+- Catering enquiries and quotations; meal plan requests and active subscriptions.
+- Staff queues for owner, manager, cashier, packing, kitchen, inventory, catering and delivery roles.
+- Menu management, inventory adjustments and kitchen stock requests.
+- Expenses, payroll records and date range reports.
+- Supabase RLS, database-calculated order totals, secure workflow functions and staff administration Edge Function.
 
-## Before production use
+## Live setup
 
-The connected Supabase project (`swaad-sadan-hotel`, ref `rwobtvjbovznpiujarfk`) currently reports **INACTIVE**. Its database cannot be inspected or queried. I did not restore it because that can incur project usage charges and the required cost approval is not present. Therefore, migrations and live login/payment flows could not be deployed or verified against that database.
+- Supabase project: `rwobtvjbovznpiujarfk` (active).
+- GitHub Pages: `https://manoj-s-d.github.io/swaad-sadan-veg-hotel/` (deploys from `main`).
+- The project uses the browser-safe publishable key only. The service role key is held by the Edge Function runtime.
+- Customers pay the hotel directly. Gateway payment is deliberately not connected; staff can record received cash, UPI or card payments.
+- Add the hotel's real menu and prices after deployment. The menu begins empty to avoid publishing invented prices.
+- A custom domain can be added after purchase.
 
-The SQL file is a fresh-install schema, not an incremental migration for an existing database. Do not apply it over the older tables without first preparing a reviewed migration. Create/restore an active project, inspect its current schema, prepare and apply an incremental migration, configure Auth email/phone providers, and add an owner membership before connecting the live portal. The existing GitHub Pages repository uses the publishable key only; no service-role secret is placed in the browser.
-
-The current dashboard at `index.html` is a presentation prototype and its actions are simulated. The customer portal and sign-in page use the Supabase client and require the schema and active project. Payment capture is intentionally not enabled: provider secrets, signed server callbacks, refunds and reconciliation need a server-side payment integration.
-
-For safer public deployment, host these pages on the configured GitHub Pages domain, add that exact domain to Supabase Auth redirect allowlists, enable email confirmation, use strong password and rate-limit settings, restrict anonymous signups to customers, and invite staff accounts through trusted server-side administration. Configure backups, monitoring and retention before storing real payroll or customer data.
+See [docs/IMPLEMENTATION_NOTES.md](docs/IMPLEMENTATION_NOTES.md) and [docs/REALTIME_SETUP.md](docs/REALTIME_SETUP.md) for setup notes.
