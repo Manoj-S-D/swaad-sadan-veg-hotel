@@ -1,9 +1,12 @@
-// Deploy as a Supabase Edge Function. Configure SUPABASE_URL,
-// SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY as server-side secrets only.
+// Supabase Edge Function: trusted staff administration for the single Swaad Sadan hotel.
+// Supabase supplies URL and service keys. Update these two public GitHub Pages
+// values only if the repository owner/name changes.
 import { createClient } from 'npm:@supabase/supabase-js@2.57.4';
 
+const origin = 'https://manoj-s-d.github.io';
+const basePath = '/swaad-sadan-veg-hotel';
 const cors = {
-  'Access-Control-Allow-Origin': Deno.env.get('APP_ORIGIN') ?? '',
+  'Access-Control-Allow-Origin': origin,
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Vary': 'Origin',
@@ -11,104 +14,73 @@ const cors = {
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
 });
+const roles = ['manager','cashier','packing','kitchen','inventory','catering','delivery'];
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
-  const origin = req.headers.get('origin');
-  if (origin && origin !== Deno.env.get('APP_ORIGIN')) return json({ error: 'Origin not allowed' }, 403);
-  const authHeader = req.headers.get('Authorization');
-  if (!authHeader?.startsWith('Bearer ')) return json({ error: 'Sign in required' }, 401);
-  const url = Deno.env.get('SUPABASE_URL');
-  const anon = Deno.env.get('SUPABASE_ANON_KEY');
-  const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!origin || (req.headers.get('origin') && req.headers.get('origin') !== origin)) return json({ error: 'Origin not allowed' }, 403);
+  const authorization = req.headers.get('Authorization');
+  if (!authorization?.startsWith('Bearer ')) return json({ error: 'Sign in required' }, 401);
+  const url = Deno.env.get('SUPABASE_URL'), anon = Deno.env.get('SUPABASE_ANON_KEY'), service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   if (!url || !anon || !service) return json({ error: 'Server is not configured' }, 500);
-  const callerClient = createClient(url, anon, { global: { headers: { Authorization: authHeader } }, auth: { persistSession: false } });
+  const caller = createClient(url, anon, { global: { headers: { Authorization: authorization } }, auth: { persistSession: false } });
   const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: { user }, error: userError } = await callerClient.auth.getUser();
-  if (userError || !user) return json({ error: 'Invalid session' }, 401);
+  const { data: { user }, error: authError } = await caller.auth.getUser();
+  if (authError || !user) return json({ error: 'Invalid session' }, 401);
   let body;
   try { body = await req.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
-  const { action, restaurant_id: restaurantId } = body;
-  if (!restaurantId || !/^[0-9a-f-]{36}$/i.test(restaurantId)) return json({ error: 'Valid restaurant is required' }, 400);
-  const { data: owner, error: membershipError } = await admin.from('restaurant_members').select('role,active')
-    .eq('restaurant_id', restaurantId).eq('user_id', user.id).maybeSingle();
-  const isOwner = !membershipError && !!owner?.active && owner.role === 'owner';
-  const canAssignDelivery = !membershipError && !!owner?.active && ['owner','manager','packing'].includes(owner.role);
-  if (action === 'delivery_partners' || action === 'assign_delivery') {
-    if (!canAssignDelivery) return json({ error: 'Owner, manager or packing access required' }, 403);
-    if (action === 'delivery_partners') {
-      const { data, error } = await admin.from('restaurant_members').select('user_id').eq('restaurant_id', restaurantId).eq('role', 'delivery').eq('active', true);
-      if (error) return json({ error: 'Could not load delivery partners' }, 500);
-      const partners = await Promise.all((data ?? []).map(async (m) => {
-        const { data: result } = await admin.auth.admin.getUserById(m.user_id);
-        return { user_id: m.user_id, email: result.user?.email ?? '' };
-      }));
-      return json({ partners });
-    }
-    const orderId = body.order_id, partnerId = body.partner_id;
-    if (!orderId || !partnerId) return json({ error: 'Order and delivery partner are required' }, 400);
-    const { data: order } = await admin.from('orders').select('id,mode').eq('restaurant_id', restaurantId).eq('id', orderId).maybeSingle();
-    const { data: partner } = await admin.from('restaurant_members').select('user_id').eq('restaurant_id', restaurantId).eq('user_id', partnerId).eq('role','delivery').eq('active',true).maybeSingle();
-    if (!order || order.mode !== 'delivery' || !partner) return json({ error: 'Invalid delivery assignment' }, 400);
-    const { error } = await admin.from('delivery_tasks').upsert({ order_id: orderId, partner_id: partnerId }, { onConflict: 'order_id' });
-    if (error) return json({ error: 'Could not assign delivery' }, 500);
-    return json({ assigned: true });
+  const action = body?.action;
+  const { data: profile, error: profileError } = await admin.from('profiles').select('role,active').eq('id', user.id).maybeSingle();
+  if (profileError || !profile?.active) return json({ error: 'Active staff access required' }, 403);
+
+  if (action === 'assign_delivery') {
+    if (!['owner','manager','packing'].includes(profile.role)) return json({ error: 'Owner, manager or packing access required' }, 403);
+    const { data, error } = await caller.rpc('assign_delivery_partner', { p_order: body.order_id, p_partner: body.partner_id });
+    return error ? json({ error: error.message }, 400) : json({ assigned: !!data });
   }
-  if (!isOwner) return json({ error: 'Owner access required' }, 403);
+  if (profile.role !== 'owner') return json({ error: 'Owner access required' }, 403);
 
   if (action === 'list') {
-    const { data: members, error } = await admin.from('restaurant_members').select('user_id,role,active,created_at').eq('restaurant_id', restaurantId).order('created_at');
-    if (error) return json({ error: 'Could not load staff list' }, 500);
-    const rows = await Promise.all((members ?? []).map(async (m) => {
-      const { data } = await admin.auth.admin.getUserById(m.user_id);
-      return { user_id: m.user_id, role: m.role, active: m.active, created_at: m.created_at, email: data.user?.email ?? '' };
+    const { data: staff, error } = await admin.from('profiles').select('id,full_name,phone,role,active,created_at').neq('role','customer').order('created_at');
+    if (error) return json({ error: 'Could not load staff' }, 500);
+    const members = await Promise.all((staff ?? []).map(async (p) => {
+      const { data } = await admin.auth.admin.getUserById(p.id);
+      return { ...p, email: data.user?.email ?? '' };
     }));
-    return json({ members: rows });
+    return json({ members });
   }
 
   if (action === 'invite') {
-    const email = body.email?.trim().toLowerCase();
-    const role = body.role;
-    const roles = ['manager', 'cashier', 'packing', 'kitchen', 'inventory', 'delivery'];
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !roles.includes(role ?? '')) {
-      return json({ error: 'Provide a valid email and staff role' }, 400);
-    }
-    const { data: invitation, error } = await admin.auth.admin.inviteUserByEmail(email, {
-      data: { full_name: String(body.full_name ?? '').trim().slice(0, 120) },
-      redirectTo: `${Deno.env.get('APP_ORIGIN')}/sign-in.html`,
+    const email = String(body.email ?? '').trim().toLowerCase();
+    const role = String(body.role ?? '');
+    const fullName = String(body.full_name ?? '').trim().slice(0,120);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !roles.includes(role)) return json({ error: 'Enter a valid email and staff role' }, 400);
+    const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
+      data: { full_name: fullName }, redirectTo: `${origin}${basePath}/admin.html`,
     });
-    if (error || !invitation.user) return json({ error: error?.message ?? 'Invitation failed' }, 400);
-    const { error: insertError } = await admin.from('restaurant_members').insert({ restaurant_id: restaurantId, user_id: invitation.user.id, role, active: true });
-    if (insertError) {
-      await admin.auth.admin.deleteUser(invitation.user.id);
-      return json({ error: 'Could not grant role; invitation was withdrawn' }, 500);
-    }
-    return json({ user_id: invitation.user.id, email: invitation.user.email, role });
-  }
-
-  if (action === 'remove') {
-    const targetId = body.user_id;
-    if (!targetId || targetId === user.id) return json({ error: 'Cannot remove your own owner account' }, 400);
-    const { data: target, error } = await admin.from('restaurant_members').select('role').eq('restaurant_id', restaurantId).eq('user_id', targetId).maybeSingle();
-    if (error || !target) return json({ error: 'Staff member not found' }, 404);
-    if (target.role === 'owner') {
-      const { count } = await admin.from('restaurant_members').select('*', { count: 'exact', head: true }).eq('restaurant_id', restaurantId).eq('role', 'owner').eq('active', true);
-      if ((count ?? 0) <= 1) return json({ error: 'The last active owner cannot be removed' }, 409);
-    }
-    // Removing membership revokes this restaurant's access immediately, even if an old JWT remains valid.
-    const { error: removeMembershipError } = await admin.from('restaurant_members').delete().eq('restaurant_id', restaurantId).eq('user_id', targetId);
-    if (removeMembershipError) return json({ error: 'Could not revoke restaurant access' }, 500);
-    return json({ removed: true, note: 'Restaurant access revoked; the person can still sign in as a customer.' });
+    if (error || !data.user) return json({ error: error?.message ?? 'Invitation failed' }, 400);
+    const { error: updateError } = await admin.from('profiles').update({ full_name: fullName, role, active: true }).eq('id', data.user.id);
+    if (updateError) return json({ error: 'Invitation created but role setup failed; owner must review this account' }, 500);
+    return json({ user_id: data.user.id, email: data.user.email, role });
   }
 
   if (action === 'update_role') {
-    const targetId = body.user_id;
-    const roles = ['manager', 'cashier', 'packing', 'kitchen', 'inventory', 'delivery'];
-    if (!targetId || targetId === user.id || !roles.includes(body.role ?? '')) return json({ error: 'Invalid role change' }, 400);
-    const { error } = await admin.from('restaurant_members').update({ role: body.role }).eq('restaurant_id', restaurantId).eq('user_id', targetId).neq('role', 'owner');
-    if (error) return json({ error: 'Could not update staff role' }, 500);
-    return json({ updated: true });
+    const target = String(body.user_id ?? '');
+    if (!target || target === user.id || !roles.includes(String(body.role ?? ''))) return json({ error: 'Invalid role change' }, 400);
+    const { data: current, error: lookupError } = await admin.from('profiles').select('id,role').eq('id',target).maybeSingle();
+    if (lookupError || !current || current.role==='customer' || current.role==='owner') return json({ error: 'Staff member not found or cannot be changed' }, 404);
+    const { error } = await admin.from('profiles').update({ role: body.role }).eq('id',target);
+    return error ? json({ error: 'Could not update role' }, 500) : json({ updated: true });
+  }
+
+  if (action === 'remove' || action === 'reactivate') {
+    const target = String(body.user_id ?? '');
+    if (!target || target === user.id) return json({ error: 'Cannot remove your own owner account' }, 400);
+    const { data: current, error: lookupError } = await admin.from('profiles').select('id,role').eq('id',target).maybeSingle();
+    if (lookupError || !current || current.role==='customer' || current.role==='owner') return json({ error: 'Staff member not found or cannot be removed' }, 404);
+    const { error } = await admin.from('profiles').update({ active: action==='reactivate' }).eq('id',target);
+    return error ? json({ error: 'Could not update staff access' }, 500) : json({ updated: true, note: action==='reactivate'?'Staff access restored.':'Staff access revoked; account retained for audit history.' });
   }
   return json({ error: 'Unsupported action' }, 400);
 });
