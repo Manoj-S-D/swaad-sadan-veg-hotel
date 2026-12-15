@@ -1,0 +1,4 @@
+-- Deprecated alternate schema: it is not the schema used by the live app.
+-- Swaad Sadan uses the existing database migration history plus the
+-- incremental migrations in supabase/migrations/. Do not apply this file to
+-- production or use it as a fresh-install schema.
