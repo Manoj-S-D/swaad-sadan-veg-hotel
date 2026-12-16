@@ -14,7 +14,7 @@ const cors = {
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
 });
-const roles = ['manager','cashier','packing','kitchen','inventory','catering','delivery'];
+const roles = ['manager','cashier','packing','kitchen','inventory','catering','subscriptions','delivery'];
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
   if (profile.role !== 'owner') return json({ error: 'Owner access required' }, 403);
 
   if (action === 'list') {
-    const { data: staff, error } = await admin.from('profiles').select('id,full_name,phone,role,active,created_at').neq('role','customer').order('created_at');
+    const { data: staff, error } = await admin.from('profiles').select('id,employee_id,full_name,phone,role,active,created_at').neq('role','customer').order('created_at');
     if (error) return json({ error: 'Could not load staff' }, 500);
     const members = await Promise.all((staff ?? []).map(async (p) => {
       const { data } = await admin.auth.admin.getUserById(p.id);
@@ -55,14 +55,15 @@ Deno.serve(async (req) => {
     const email = String(body.email ?? '').trim().toLowerCase();
     const role = String(body.role ?? '');
     const fullName = String(body.full_name ?? '').trim().slice(0,120);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !roles.includes(role)) return json({ error: 'Enter a valid email and staff role' }, 400);
+    const phone = String(body.phone ?? '').replace(/[^0-9+]/g, '').slice(0,18);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || fullName.length < 2 || !roles.includes(role)) return json({ error: 'Enter a valid email, full name and staff role' }, 400);
     const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
       data: { full_name: fullName }, redirectTo: `${origin}${basePath}/admin.html`,
     });
     if (error || !data.user) return json({ error: error?.message ?? 'Invitation failed' }, 400);
-    const { error: updateError } = await admin.from('profiles').update({ full_name: fullName, role, active: true }).eq('id', data.user.id);
+    const { error: updateError } = await admin.from('profiles').update({ full_name: fullName, phone: phone || null, role, active: true }).eq('id', data.user.id).select('employee_id').single();
     if (updateError) return json({ error: 'Invitation created but role setup failed; owner must review this account' }, 500);
-    return json({ user_id: data.user.id, email: data.user.email, role });
+    return json({ user_id: data.user.id, employee_id: updateError ? null : (await admin.from('profiles').select('employee_id').eq('id',data.user.id).single()).data?.employee_id ?? null, email: data.user.email, role });
   }
 
   if (action === 'update_role') {
