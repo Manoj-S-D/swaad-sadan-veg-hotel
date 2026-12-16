@@ -14,7 +14,9 @@ The current production project is `rwobtvjbovznpiujarfk`. Its incremental schema
 
 ## Payment behavior
 
-Order creation records payment as pending. Staff can record cash, UPI or card after collection. No gateway keys, online capture, or gateway callbacks are configured.
+Customer checkout can use Razorpay Standard Checkout for online orders, catering quotes and subscription quotes. The payment Edge Function creates Razorpay orders from server-verified database totals, validates the checkout signature and confirms capture with Razorpay before recording sales. A signed webhook reconciles `payment.captured` events. The client never receives the key secret.
+
+To enable payments, add these Supabase Edge Function secrets in the project dashboard: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET`. Use Razorpay **Test Mode** keys first. Configure the Razorpay webhook URL as `https://rwobtvjbovznpiujarfk.supabase.co/functions/v1/razorpay-webhook` and subscribe to `payment.captured`; use a long random webhook secret and store the same value in `RAZORPAY_WEBHOOK_SECRET`. Customers can choose pay at pickup/delivery if the gateway is not configured. Never put the key secret or webhook secret in GitHub or frontend files.
 
 ## Deployment
 
