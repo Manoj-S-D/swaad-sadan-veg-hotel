@@ -17,7 +17,8 @@ The live GitHub Pages site connects to the Swaad Sadan Supabase project for cust
 - Supabase project: `rwobtvjbovznpiujarfk` (active).
 - GitHub Pages: `https://manoj-s-d.github.io/swaad-sadan-veg-hotel/` (deploys from `main`).
 - The project uses the browser-safe publishable key only. The service role key is held by the Edge Function runtime.
-- Customers pay the hotel directly. Gateway payment is deliberately not connected; staff can record received cash, UPI or card payments.
+- Razorpay Standard Checkout supports customer order, catering balance and subscription quote payments. Server-created orders, signature verification, captured-payment lookup and webhook reconciliation update sales only after a confirmed capture.
+- Manual cash, UPI and card recording remains available to staff. Gateway credentials are never stored in the browser.
 - Add the hotel's real menu and prices after deployment. The menu begins empty to avoid publishing invented prices.
 - A custom domain can be added after purchase.
 
