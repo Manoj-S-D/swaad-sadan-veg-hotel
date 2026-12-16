@@ -115,6 +115,8 @@ Deno.serve(async (req) => {
     if(payment.status!=='captured'&&payment.captured!==true) return json({paid:false,status:payment.status||'processing',message:'Payment is still processing. Your order will update after Razorpay confirms capture.'},200,origin);
     const {data:recorded,error:recordError}=await admin.rpc('record_razorpay_payment',{p_attempt_id:attemptId,p_payment_id:paymentId,p_method:'ONLINE'});
     if(recordError||!recorded?.paid) {
+      const confirmed=await admin.from('gateway_payment_attempts').select('status,razorpay_payment_id').eq('id',attemptId).maybeSingle();
+      if(confirmed.data?.status==='PAID'&&confirmed.data.razorpay_payment_id===paymentId) return json({paid:true,payment_type:a.payment_type,duplicate:true},200,origin);
       const refund=await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}/refund`,{method:'POST',headers:{Authorization:basic(keyId,keySecret),'Content-Type':'application/json'},body:JSON.stringify({notes:{reason:'Swaad Sadan could not safely apply the captured payment',attempt_id:attemptId}})});
       await admin.from('gateway_payment_attempts').update({status:'EXPIRED',failure_code:'CAPTURED_PAYMENT_REFUNDED',razorpay_payment_id:paymentId,updated_at:new Date().toISOString()}).eq('id',attemptId).neq('status','PAID');
       if(!refund.ok) return json({paid:false,refund_pending:true,message:'Payment was received but could not be applied. The hotel has been alerted and Razorpay refund processing needs review.'},202,origin);
