@@ -21,6 +21,8 @@ Deno.serve(async req=>{
  if(attempt.status==='PAID')return json({received:true,duplicate:true});
  const {data:recorded,error:recordError}=await admin.rpc('record_razorpay_payment',{p_attempt_id:attempt.id,p_payment_id:paymentId,p_method:'ONLINE'});
  if(!recordError&&recorded?.paid)return json({received:true,paid:true});
+ const confirmed=await admin.from('gateway_payment_attempts').select('status,razorpay_payment_id').eq('id',attempt.id).maybeSingle();
+ if(confirmed.data?.status==='PAID'&&confirmed.data.razorpay_payment_id===paymentId)return json({received:true,paid:true,duplicate:true});
  const refund=await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}/refund`,{method:'POST',headers:{Authorization:basic(keyId,keySecret),'Content-Type':'application/json'},body:JSON.stringify({notes:{reason:'Swaad Sadan could not safely apply the captured payment',attempt_id:attempt.id}})});
  await admin.from('gateway_payment_attempts').update({status:'EXPIRED',failure_code:'WEBHOOK_APPLY_FAILED',razorpay_payment_id:paymentId,updated_at:new Date().toISOString()}).eq('id',attempt.id).neq('status','PAID');
  if(!refund.ok)return json({error:'Capture received but reconcile and refund need review.'},503);return json({received:true,refunded:true});
